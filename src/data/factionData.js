@@ -63,6 +63,15 @@ const factionData = {
     "The Firmament",
     "Last Bastion",
     "The Ral Nel Consortium",
+    // Keep new factions at the end: shared links encode factions by their index
+    "The Council Keleres",
+  ],
+  // The Council Keleres have no home system of their own, and instead use the home system of one of
+  // these factions, as long as that faction isn't in the game
+  keleresHomeFactions: [
+    "The Mentak Coalition",
+    "The Xxcha Kingdom",
+    "The Argent Flight",
   ],
   dsFactions: [
     "The Shipwrights of Axis",

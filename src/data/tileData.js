@@ -4698,6 +4698,8 @@ const tileData = {
     },
     112: {
       type: "blue",
+      // Replaces tile 18 in the center when using Thunder's Edge, so never drawn from the pool
+      special: true,
       planets: [
         {
           name: "Mecatol Rex",

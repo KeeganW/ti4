@@ -321,6 +321,7 @@ class MapControls extends React.Component {
           visible={this.state.loadMapHelp}
           hideModal={this.toggleLoadMapHelp}
           tiles={this.props.tiles}
+          includedExpansions={this.props.includedExpansions}
           updateTiles={this.props.updateTiles}
           removeTrailing={this.props.removeTrailing}
         />

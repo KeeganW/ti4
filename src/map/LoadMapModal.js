@@ -1,5 +1,6 @@
 import React from "react";
 import Modal from "react-bootstrap/Modal";
+import { EXPANSIONS } from "../data/tileData";
 // import $ from 'jquery';
 // import {exportComponentAsPNG} from "react-component-export-image";
 
@@ -27,7 +28,13 @@ class LoadMapModal extends React.Component {
     inputTiles = inputTiles.split(" ");
 
     // Add m-rex to the front, which TTS doesn't include (unless m-rex is not in the center)
-    if (!inputTiles.includes("18")) inputTiles.unshift("18");
+    if (!inputTiles.includes("18") && inputTiles[0] !== "112") {
+      // Thunder's Edge has its own m-rex, unless this map already has it somewhere else
+      const useTe =
+        this.props.includedExpansions[EXPANSIONS.TE] &&
+        !inputTiles.includes("112");
+      inputTiles.unshift(useTe ? "112" : "18");
+    }
 
     inputTiles = inputTiles.map((value, index) => {
       let newValue = value;

@@ -7,6 +7,7 @@ import {
   getSliceStats,
 } from "../helpers/Slices";
 import boardData from "../data/boardData.json";
+import factionData from "../data/factionData";
 
 const includedExpansions = {
   [EXPANSIONS.POK]: true,
@@ -201,6 +202,175 @@ describe("balanceSlices", () => {
       const tiles = generate(5, "warp", true, seed);
       expect(adjacentAnomalyPairs(tiles)).toHaveLength(0);
     }
+  });
+});
+
+const teExpansions = { ...includedExpansions, [EXPANSIONS.TE]: true };
+
+describe("Mecatol Rex", () => {
+  const count = (tiles, id) =>
+    tiles.filter((tile) => String(tile) === id).length;
+
+  it("uses the Thunder's Edge version only in the center, and only with that expansion", () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const options = mapOptions({ currentSeed: String(seed) });
+
+      const withTe = options.getNewTileSet([], teExpansions);
+      expect(withTe[0]).toEqual(112);
+      expect(count(withTe, "112")).toEqual(1);
+      expect(count(withTe, "18")).toEqual(0);
+
+      const withoutTe = options.getNewTileSet([], includedExpansions);
+      expect(withoutTe[0]).toEqual(18);
+      expect(count(withoutTe, "18")).toEqual(1);
+      expect(count(withoutTe, "112")).toEqual(0);
+    }
+  });
+
+  it("is not duplicated when it has been locked or included", () => {
+    const options = mapOptions();
+    options.props = {
+      ...options.props,
+      tiles: ["18"],
+      lockedTiles: ["18"],
+      includedTiles: ["112"],
+    };
+    const tiles = options.getNewTileSet([], teExpansions);
+    expect(tiles[0]).toEqual(112);
+    expect(count(tiles, "112")).toEqual(1);
+    expect(count(tiles, "18")).toEqual(0);
+  });
+});
+
+describe("The Council Keleres", () => {
+  const KELERES = "The Council Keleres";
+  const MENTAK = "The Mentak Coalition";
+  const XXCHA = "The Xxcha Kingdom";
+  const ARGENT = "The Argent Flight";
+  const others = ["The Arborec", "The Winnu", "Sardakk N'orr"];
+
+  const placed = (factions, expansions, seed = 1) => {
+    const options = mapOptions({
+      currentNumberOfPlayers: 6,
+      currentBoardStyle: "normal",
+      pickFactions: true,
+      currentSeed: String(seed),
+    });
+    const tiles = options.getNewTileSet(factions, expansions);
+    return {
+      homes: boardData.styles["6"]["normal"].home_worlds.map(
+        (position) => tiles[position],
+      ),
+      keleresHome: options.draftFactions(factions, expansions).keleresHome,
+    };
+  };
+
+  it("borrow the home system of a faction that is not in the game", () => {
+    const factions = [KELERES, MENTAK, XXCHA, ...others];
+    const { homes, keleresHome } = placed(factions, teExpansions);
+    expect(keleresHome).toEqual(factionData.factionToHomeSystemMap[ARGENT]);
+    expect(homes).toContain(keleresHome);
+    expect(new Set(homes).size).toEqual(6);
+  });
+
+  it("only borrow the Argent Flight's home system with Prophecy of Kings", () => {
+    const withoutPok = { ...teExpansions, [EXPANSIONS.POK]: false };
+    const factions = [KELERES, "The Yssaril Tribes", "The Arborec"].concat(
+      "The Winnu",
+      "Sardakk N'orr",
+      "The Nekro Virus",
+    );
+    for (let seed = 1; seed <= 20; seed++) {
+      expect([2, 14]).toContain(placed(factions, withoutPok, seed).keleresHome);
+    }
+  });
+
+  it("give up their seat when every home system they could use is taken", () => {
+    const factions = [KELERES, MENTAK, XXCHA, ARGENT, ...others];
+    for (let seed = 1; seed <= 50; seed++) {
+      const { homes } = placed(factions, teExpansions, seed);
+      expect(homes).not.toContain(0);
+      expect(homes).not.toContain(undefined);
+      expect(new Set(homes).size).toEqual(6);
+    }
+  });
+
+  it("leave a placeholder when nobody can take their seat", () => {
+    const factions = [KELERES, MENTAK, XXCHA, ARGENT, ...others.slice(0, 2)];
+    const { homes, keleresHome } = placed(factions, teExpansions);
+    expect(keleresHome).toBeNull();
+    expect(homes.filter((home) => home === 0)).toHaveLength(1);
+  });
+
+  describe("shared links", () => {
+    const allFactions = [
+      ...factionData.factions,
+      ...factionData.pokFactions,
+      ...factionData.teFactions,
+    ];
+
+    /** Options with a stand-in for App, recording what gets passed up to it. */
+    const linkedOptions = (state, props) => {
+      const options = mapOptions(state);
+      const received = {};
+      options.setState = (newState, callback) => {
+        options.state = { ...options.state, ...newState };
+        if (callback) callback();
+      };
+      options.props = {
+        ...options.props,
+        includedExpansions: teExpansions,
+        currentPlayerNames: ["", ""],
+        currentFactions: [...factionData.factions],
+        updateFactions: (factions) => (received.factions = factions),
+        updatePlayerNames: (names) => (received.names = names),
+        updateKeleresHome: (home) => (received.keleresHome = home),
+        updateTiles: (tiles) => (received.tiles = tiles),
+        ...props,
+      };
+      return { options, received };
+    };
+
+    const state = {
+      currentNumberOfPlayers: 6,
+      currentBoardStyle: "normal",
+      pickFactions: true,
+    };
+
+    it("recreate the same board, factions, and player names", () => {
+      for (let seed = 1; seed <= 20; seed++) {
+        const { options } = linkedOptions(
+          { ...state, currentSeed: seed },
+          { currentFactions: allFactions, currentPlayerNames: ["Ann", "Bo"] },
+        );
+        const tiles = options.getNewTileSet();
+
+        const { options: opened, received } = linkedOptions();
+        opened.decodeSettings(options.encodeSettings(), []);
+
+        expect(received.factions).toEqual(allFactions);
+        expect(received.names).toEqual(["Ann", "Bo"]);
+        expect(received.tiles).toEqual(tiles);
+        expect(received.keleresHome).toEqual(
+          options.draftFactions(allFactions, teExpansions).keleresHome,
+        );
+      }
+    });
+
+    it("from before they were added still leave them out", () => {
+      const before = allFactions.filter((faction) => faction !== KELERES);
+      const { options } = linkedOptions(
+        { ...state, currentSeed: 7 },
+        { currentFactions: before },
+      );
+      const settings = options.encodeSettings();
+      // Nothing follows the pick factions and ensure anomalies flags
+      expect(settings).toMatch(/0007[TF]{8}$/);
+
+      const { options: opened, received } = linkedOptions();
+      opened.decodeSettings(settings, []);
+      expect(received.factions).toEqual(before);
+    });
   });
 });
 

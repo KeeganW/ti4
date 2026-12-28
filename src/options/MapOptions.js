@@ -37,6 +37,11 @@ const expansionCheck = (includedExpansions) => (id) =>
   (!tileData.asyncLanes.includes(id) || includedExpansions[EXPANSIONS.Async]) &&
   (!tileData.te.includes(id) || includedExpansions[EXPANSIONS.TE]);
 
+const KELERES = "The Council Keleres";
+
+/** Mecatol Rex tiles, which only ever belong in the center of the board. */
+const isMecatolRex = (id) => Number(id) === 18 || Number(id) === 112;
+
 const pokFreeBoardStyles = (playerCount) =>
   Object.keys(boardData.styles[playerCount]).filter(
     (style) => !boardData.styles[playerCount][style].requiresPok,
@@ -490,7 +495,12 @@ class MapOptions extends React.Component {
       if (this.props.includedExpansions[EXPANSIONS.POK]) expectedFactions += 7;
       if (this.props.includedExpansions[EXPANSIONS.DS]) expectedFactions += 34;
       if (this.props.includedExpansions[EXPANSIONS.TE]) expectedFactions += 5;
-      if (this.props.currentFactions.length !== expectedFactions) {
+      // Links without a faction list predate the Council Keleres, so they mean every faction except
+      // Keleres. Any selection which includes them has to be written out in full.
+      if (
+        this.props.currentFactions.length !== expectedFactions ||
+        this.props.currentFactions.includes(KELERES)
+      ) {
         // Need to encode all factions, because it is not the default
         for (let faction of this.props.currentFactions) {
           if (combinedFactions.indexOf(faction) >= 0) {
@@ -705,42 +715,48 @@ class MapOptions extends React.Component {
       ensureFactionAnomalies = newSettings[currentIndex] === "T";
       currentIndex += 1;
 
-      if (newSettings[currentIndex] !== "|") {
-        if (newSettings[currentIndex] !== undefined) {
-          // Custom factions, but not all of them
-          currentFactions = [];
-          let combinedFactions = this.state.optionsPossible.factions
-            .concat(this.state.optionsPossible.pokFactions)
-            .concat(this.state.optionsPossible.dsFactions)
-            .concat(this.state.optionsPossible.teFactions);
-          while (
-            newSettings[currentIndex] !== "|" &&
-            currentIndex !== newSettings.length
-          ) {
-            currentFactions.push(
-              combinedFactions[
-                Number(newSettings.substring(currentIndex, currentIndex + 2))
-              ],
-            );
-            currentIndex += 2;
-          }
-        } else {
-          currentFactions = this.state.optionsPossible.factions;
-          if (useExpansions[EXPANSIONS.POK])
-            currentFactions = currentFactions.concat(
-              this.state.optionsPossible.pokFactions,
-            );
-          if (useExpansions[EXPANSIONS.TE])
-            currentFactions = currentFactions.concat(
-              this.state.optionsPossible.teFactions,
-            );
-          if (useExpansions[EXPANSIONS.DS])
-            currentFactions = currentFactions.concat(
-              this.state.optionsPossible.dsFactions,
-            );
+      if (
+        newSettings[currentIndex] !== "|" &&
+        newSettings[currentIndex] !== undefined
+      ) {
+        // Custom factions, but not all of them
+        currentFactions = [];
+        let combinedFactions = this.state.optionsPossible.factions
+          .concat(this.state.optionsPossible.pokFactions)
+          .concat(this.state.optionsPossible.dsFactions)
+          .concat(this.state.optionsPossible.teFactions);
+        while (
+          newSettings[currentIndex] !== "|" &&
+          currentIndex < newSettings.length
+        ) {
+          currentFactions.push(
+            combinedFactions[
+              Number(newSettings.substring(currentIndex, currentIndex + 2))
+            ],
+          );
+          currentIndex += 2;
         }
       } else {
-        // No custom factions, but player names are specified, so parse them
+        // No faction list, so use the defaults (see encodeSettings for why this skips Keleres)
+        currentFactions = [...this.state.optionsPossible.factions];
+        if (useExpansions[EXPANSIONS.POK])
+          currentFactions = currentFactions.concat(
+            this.state.optionsPossible.pokFactions,
+          );
+        if (useExpansions[EXPANSIONS.TE])
+          currentFactions = currentFactions.concat(
+            this.state.optionsPossible.teFactions.filter(
+              (faction) => faction !== KELERES,
+            ),
+          );
+        if (useExpansions[EXPANSIONS.DS])
+          currentFactions = currentFactions.concat(
+            this.state.optionsPossible.dsFactions,
+          );
+      }
+
+      if (newSettings[currentIndex] === "|") {
+        // Player names are specified, so parse them
         currentPlayerNames = newSettings
           .substring(currentIndex)
           .split("|")
@@ -826,6 +842,10 @@ class MapOptions extends React.Component {
           this.props.toggleThundersEdge();
         }
 
+        this.props.updateKeleresHome(
+          this.draftFactions(currentFactions, useExpansions).keleresHome,
+        );
+
         if (newTiles.length > 0) {
           // Tiles were changed after rendering, so we need to display them
           this.props.updateTiles(newTiles, newSettings);
@@ -862,6 +882,12 @@ class MapOptions extends React.Component {
         generated: true,
       },
       () => {
+        this.props.updateKeleresHome(
+          this.draftFactions(
+            this.props.currentFactions,
+            this.props.includedExpansions,
+          ).keleresHome,
+        );
         this.props.updateTiles(
           this.getNewTileSet(),
           this.encodeSettings(),
@@ -869,6 +895,49 @@ class MapOptions extends React.Component {
         );
       },
     );
+  }
+
+  /**
+   * Randomly choose which factions are in the game. This only depends on the seed and the arguments,
+   * so a shared link always drafts the same factions.
+   * @param {string[]} availableFactions The factions to choose from
+   * @param {Object} includedExpansions Dictionary of expansions to include based on the enum EXPANSIONS
+   * @returns {{factions: string[], keleresHome: number|null}} The factions in the order they are
+   * placed, and the home system the Council Keleres borrow (null if they aren't placed)
+   */
+  draftFactions(availableFactions, includedExpansions) {
+    const shuffled = this.shuffle([...availableFactions]);
+    const factions = shuffled.slice(0, this.state.currentNumberOfPlayers);
+
+    const keleresIndex = factions.indexOf(KELERES);
+    if (
+      keleresIndex < 0 ||
+      !this.state.pickFactions ||
+      this.state.pickMultipleFactions
+    ) {
+      return { factions, keleresHome: null };
+    }
+
+    const homeFactions = factionData.keleresHomeFactions.filter(
+      (faction) =>
+        !factions.includes(faction) &&
+        (includedExpansions[EXPANSIONS.POK] ||
+          !factionData.pokFactions.includes(faction)),
+    );
+    if (homeFactions.length > 0) {
+      const homeFaction = this.shuffle(homeFactions)[0];
+      return {
+        factions,
+        keleresHome: factionData.factionToHomeSystemMap[homeFaction],
+      };
+    }
+
+    // Every home system Keleres could borrow is taken, so they can't be played. Give their seat to
+    // the next faction in line. If there isn't one, placeHomeSystems leaves a placeholder.
+    if (shuffled.length > factions.length) {
+      factions[keleresIndex] = shuffled[factions.length];
+    }
+    return { factions, keleresHome: null };
   }
 
   /**
@@ -917,16 +986,13 @@ class MapOptions extends React.Component {
     let systemIndexes = this.getNewTilesToPlace();
 
     // Get current factions for placing factions, and shuffle them around
-    if (currentFactions === undefined) {
-      currentFactions = [...this.props.currentFactions];
-    } else {
-      currentFactions = [...currentFactions];
-    }
-    this.shuffle(currentFactions);
-    currentFactions = currentFactions.slice(
-      0,
-      this.state.currentNumberOfPlayers,
+    const draft = this.draftFactions(
+      currentFactions === undefined
+        ? this.props.currentFactions
+        : currentFactions,
+      includedExpansions,
     );
+    currentFactions = draft.factions;
 
     // Get a set of systems to make the board with, ordered based on user supplied weights
     let newSystems = this.getNewSystemsToPlace(
@@ -938,14 +1004,14 @@ class MapOptions extends React.Component {
     // Copy a blank map to add to
     let newTiles = [...boardData.blankMap];
 
-    // Put Mecatol Rex in the middle
-    newTiles[0] = 18;
+    // Put Mecatol Rex in the middle, using the legendary version if Thunder's Edge is included
+    newTiles[0] = includedExpansions[EXPANSIONS.TE] ? 112 : 18;
 
     // Place hyperlanes
     this.placeHyperlanes(newTiles);
 
     // Place home planets
-    this.placeHomeSystems(newTiles, currentFactions);
+    this.placeHomeSystems(newTiles, currentFactions, draft.keleresHome);
 
     // Place planets one at a time, using the indexes to place combined with the ordered planet list
     for (let systemIndex of systemIndexes) {
@@ -1198,6 +1264,7 @@ class MapOptions extends React.Component {
 
     // Force add in the included tiles
     for (let system of this.props.includedTiles) {
+      if (isMecatolRex(system)) continue;
       if (newSystems.indexOf(system) < 0) {
         newSystems.push(system);
 
@@ -1214,6 +1281,7 @@ class MapOptions extends React.Component {
 
     // Force add in the locked tiles
     for (let system of this.props.lockedTiles) {
+      if (isMecatolRex(system)) continue;
       if (newSystems.indexOf(system) < 0) {
         newSystems.push(system);
 
@@ -1515,7 +1583,7 @@ class MapOptions extends React.Component {
       newTiles[hyperlaneData[0]] = hyperlaneData[1] + "-" + hyperlaneData[2];
     }
   }
-  placeHomeSystems(newTiles, currentFactions) {
+  placeHomeSystems(newTiles, currentFactions, keleresHome) {
     // Place data for the homeSystems from board data
     for (
       let index = 0;
@@ -1531,9 +1599,11 @@ class MapOptions extends React.Component {
         ]["home_worlds"][index];
       if (this.state.pickFactions && !this.state.pickMultipleFactions) {
         // Convert factions into faction hexes and assign a random faction to a player
+        const faction = currentFactions.shift();
         newTiles[planetIndex] =
-          factionData.factionToHomeSystemMap[currentFactions[0]];
-        currentFactions.shift();
+          faction === KELERES
+            ? (keleresHome ?? 0)
+            : factionData.factionToHomeSystemMap[faction];
       } else {
         // Set home worlds to 0, factions to be decided later
         newTiles[planetIndex] = 0;
@@ -1542,6 +1612,9 @@ class MapOptions extends React.Component {
   }
   placeLockedSystems(newTiles) {
     for (let system of this.props.lockedTiles) {
+      // Mecatol Rex is always placed in the center already
+      if (isMecatolRex(system)) continue;
+
       // Get location in current tile set
       let currentLocation = this.props.tiles.indexOf(system);
       if (currentLocation >= 0) {
@@ -2249,12 +2322,12 @@ class MapOptions extends React.Component {
       replacementTiles.length > 0 &&
       currentTileIndex > 0
     ) {
-      // Check the index to see that it is not an anomaly or a 0 or -1 or 18 or hyperlane
+      // Check the index to see that it is not an anomaly or a 0 or -1 or Mecatol Rex or hyperlane
       let tileOfInterest = possibleTiles[currentTileIndex];
       if (
         excludedTiles.indexOf(tileOfInterest) < 0 &&
         tileOfInterest !== -1 &&
-        tileOfInterest !== 18 &&
+        !isMecatolRex(tileOfInterest) &&
         tileOfInterest !== 0
       ) {
         // It is a replaceable tile, so fill it from the new anomalies list

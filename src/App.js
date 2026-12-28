@@ -71,6 +71,8 @@ class App extends React.Component {
       ]),
       currentPlayerNames: ["", "", "", "", "", "", "", ""],
       currentFactions: [...factionData.factions],
+      // The home system tile the Council Keleres are borrowing, or null if they aren't in the game
+      keleresHome: null,
 
       lockedTiles: [],
       excludedTiles: [],
@@ -92,6 +94,7 @@ class App extends React.Component {
     this.updateInExcludedTiles = this.updateInExcludedTiles.bind(this);
     this.updateTileClicked = this.updateTileClicked.bind(this);
     this.updateFactions = this.updateFactions.bind(this);
+    this.updateKeleresHome = this.updateKeleresHome.bind(this);
     this.updatePlayerNames = this.updatePlayerNames.bind(this);
     this.updatePlayerNameOverlays = this.updatePlayerNameOverlays.bind(this);
     this.validateTiles = this.validateTiles.bind(this);
@@ -218,6 +221,7 @@ class App extends React.Component {
       this.setState(
         {
           tiles: newTiles,
+          keleresHome: null,
         },
         this.drawMap,
       );
@@ -1118,6 +1122,12 @@ class App extends React.Component {
     });
   }
 
+  updateKeleresHome(keleresHome) {
+    this.setState({
+      keleresHome: keleresHome,
+    });
+  }
+
   updatePlayerNames(playerNames) {
     this.setState(
       {
@@ -1607,6 +1617,7 @@ class App extends React.Component {
           wormholeOverlayVisible={this.state.wormholeOverlayVisible}
           closestPlayerOverlayVisible={this.state.closestPlayerOverlayVisible}
           tiles={this.state.tiles}
+          includedExpansions={this.state.includedExpansions}
           map={this.map}
 
           toggleOverlay={this.toggleOverlay}
@@ -1647,6 +1658,7 @@ class App extends React.Component {
           visible={this.state.moreInfoVisible}
           currentPlayerNames={this.state.currentPlayerNames}
           tiles={this.state.tiles}
+          keleresHome={this.state.keleresHome}
           getTileNumber={this.getTileNumber}
         />
 
@@ -1671,6 +1683,7 @@ class App extends React.Component {
           updateTiles={this.updateTiles}
           showExtraTiles={this.showExtraTiles}
           updateFactions={this.updateFactions}
+          updateKeleresHome={this.updateKeleresHome}
           updatePlayerNames={this.updatePlayerNames}
         />
 

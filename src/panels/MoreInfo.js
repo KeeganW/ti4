@@ -161,7 +161,11 @@ class MoreInfo extends React.Component {
           <tr key={"more-info-" + playerName}>
             <th scope="row">{playerName}</th>
             <td>
-              {factionData.homeSystemToFactionMap[this.props.tiles[tileNumber]]}
+              {Number(this.props.tiles[tileNumber]) === this.props.keleresHome
+                ? "The Council Keleres"
+                : factionData.homeSystemToFactionMap[
+                    this.props.tiles[tileNumber]
+                  ]}
               <br />
               Home Tile: {this.props.tiles[tileNumber]}
             </td>
